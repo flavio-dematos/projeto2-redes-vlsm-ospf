@@ -1,0 +1,46 @@
+! ==========================================================
+! R2 - UNIDADE 1 (Cisco 2911) - colar no CLI do roteador
+! G0/0 -> SW-U1 (trunk 802.1Q, router-on-a-stick)
+! G0/1 -> R1 (G0/1)      G0/2 -> R3 (G0/2)
+! ==========================================================
+enable
+configure terminal
+hostname R2
+no ip domain-lookup
+!
+interface GigabitEthernet0/0
+ description TRUNK para SW-U1
+ no ip address
+ no shutdown
+!
+interface GigabitEthernet0/0.40
+ description LAN Desenvolvimento (VLAN 40)
+ encapsulation dot1Q 40
+ ip address 10.20.2.1 255.255.255.192
+!
+interface GigabitEthernet0/0.50
+ description LAN Suporte Tecnico (VLAN 50)
+ encapsulation dot1Q 50
+ ip address 10.20.2.129 255.255.255.224
+!
+interface GigabitEthernet0/1
+ description Enlace R2-R1
+ ip address 10.20.3.130 255.255.255.252
+ no shutdown
+!
+interface GigabitEthernet0/2
+ description Enlace R2-R3
+ ip address 10.20.3.137 255.255.255.252
+ no shutdown
+!
+router ospf 1
+ router-id 2.2.2.2
+ network 10.20.2.0 0.0.0.63 area 0
+ network 10.20.2.128 0.0.0.31 area 0
+ network 10.20.3.128 0.0.0.3 area 0
+ network 10.20.3.136 0.0.0.3 area 0
+ passive-interface GigabitEthernet0/0.40
+ passive-interface GigabitEthernet0/0.50
+!
+end
+write memory

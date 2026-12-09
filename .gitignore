@@ -1,0 +1,18 @@
+# vídeos e materiais de apoio pessoais
+*.mp4
+Roteiro_Completo_Projeto2*.pdf
+GUIA.md
+VIDEO.md
+
+# capturas: só as usadas no relatório vão para o repositório
+relatorio/capturas/*
+!relatorio/capturas/00_topologia.jpg
+!relatorio/capturas/T4_rotas_crop.png
+!relatorio/capturas/T7_rotas_crop.png
+
+# arquivos temporários do LaTeX
+*.aux
+*.log
+*.out
+*.synctex.gz
+relatorio/relatorio.pdf

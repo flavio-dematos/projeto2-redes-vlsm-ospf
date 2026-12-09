@@ -1,0 +1,53 @@
+! ==========================================================
+! R1 - SEDE (Cisco 2911) - colar no CLI do roteador
+! G0/0 -> SW-SEDE (trunk 802.1Q, router-on-a-stick)
+! G0/1 -> R2 (G0/1)      G0/2 -> R3 (G0/1)
+! ==========================================================
+enable
+configure terminal
+hostname R1
+no ip domain-lookup
+!
+interface GigabitEthernet0/0
+ description TRUNK para SW-SEDE
+ no ip address
+ no shutdown
+!
+interface GigabitEthernet0/0.10
+ description LAN Administracao (VLAN 10)
+ encapsulation dot1Q 10
+ ip address 10.20.0.1 255.255.255.128
+!
+interface GigabitEthernet0/0.20
+ description LAN Laboratorios (VLAN 20)
+ encapsulation dot1Q 20
+ ip address 10.20.1.1 255.255.255.192
+!
+interface GigabitEthernet0/0.30
+ description LAN Servidores (VLAN 30)
+ encapsulation dot1Q 30
+ ip address 10.20.1.129 255.255.255.224
+!
+interface GigabitEthernet0/1
+ description Enlace R1-R2
+ ip address 10.20.3.129 255.255.255.252
+ no shutdown
+!
+interface GigabitEthernet0/2
+ description Enlace R1-R3
+ ip address 10.20.3.133 255.255.255.252
+ no shutdown
+!
+router ospf 1
+ router-id 1.1.1.1
+ network 10.20.0.0 0.0.0.127 area 0
+ network 10.20.1.0 0.0.0.63 area 0
+ network 10.20.1.128 0.0.0.31 area 0
+ network 10.20.3.128 0.0.0.3 area 0
+ network 10.20.3.132 0.0.0.3 area 0
+ passive-interface GigabitEthernet0/0.10
+ passive-interface GigabitEthernet0/0.20
+ passive-interface GigabitEthernet0/0.30
+!
+end
+write memory

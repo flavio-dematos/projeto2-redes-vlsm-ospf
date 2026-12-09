@@ -1,0 +1,87 @@
+! ==========================================================
+! SW-SEDE (Cisco 2960-24TT) - ligado ao R1 G0/0 pela porta Gi0/1
+!   Fa0/1-8  -> VLAN 10 Administracao
+!   Fa0/9-16 -> VLAN 20 Laboratorios
+!   Fa0/17-24-> VLAN 30 Servidores
+! ==========================================================
+enable
+configure terminal
+hostname SW-SEDE
+vlan 10
+ name ADMINISTRACAO
+vlan 20
+ name LABORATORIOS
+vlan 30
+ name SERVIDORES
+exit
+interface range FastEthernet0/1 - 8
+ switchport mode access
+ switchport access vlan 10
+interface range FastEthernet0/9 - 16
+ switchport mode access
+ switchport access vlan 20
+interface range FastEthernet0/17 - 24
+ switchport mode access
+ switchport access vlan 30
+interface GigabitEthernet0/1
+ description TRUNK para R1
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30
+exit
+! IP de gerencia (endereco de infraestrutura reservado: ultimo util da VLAN 10)
+interface Vlan10
+ ip address 10.20.0.126 255.255.255.128
+ no shutdown
+exit
+ip default-gateway 10.20.0.1
+end
+write memory
+
+
+! ==========================================================
+! SW-U1 (Cisco 2960-24TT) - ligado ao R2 G0/0 pela porta Gi0/1
+!   Fa0/1-12  -> VLAN 40 Desenvolvimento
+!   Fa0/13-24 -> VLAN 50 Suporte Tecnico
+! ==========================================================
+enable
+configure terminal
+hostname SW-U1
+vlan 40
+ name DESENVOLVIMENTO
+vlan 50
+ name SUPORTE
+exit
+interface range FastEthernet0/1 - 12
+ switchport mode access
+ switchport access vlan 40
+interface range FastEthernet0/13 - 24
+ switchport mode access
+ switchport access vlan 50
+interface GigabitEthernet0/1
+ description TRUNK para R2
+ switchport mode trunk
+ switchport trunk allowed vlan 40,50
+exit
+interface Vlan40
+ ip address 10.20.2.62 255.255.255.192
+ no shutdown
+exit
+ip default-gateway 10.20.2.1
+end
+write memory
+
+
+! ==========================================================
+! SW-U2 (Cisco 2960-24TT) - ligado ao R3 G0/0 pela porta Gi0/1
+!   Todas as portas na VLAN 1 (padrao) - LAN Operacoes
+! ==========================================================
+enable
+configure terminal
+hostname SW-U2
+interface Vlan1
+ ip address 10.20.3.62 255.255.255.192
+ no shutdown
+exit
+ip default-gateway 10.20.3.1
+end
+write memory

@@ -1,0 +1,356 @@
+% =====================================================================
+% Projeto 2 - CIC0124 Redes de Computadores (UnB) - Relatorio IEEEtran
+% Compilar no Overleaf (pdfLaTeX). Itens em VERMELHO (\PREENCHER) devem
+% ser substituidos por dados/capturas reais obtidos no Packet Tracer.
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc}
+\usepackage{url}
+\usepackage{cite}
+
+\newcommand{\PREENCHER}[1]{\textcolor{red}{\textbf{[#1]}}}
+% Caixa provisoria para capturas de tela; troque por \includegraphics[width=\linewidth]{arquivo.png}
+\newcommand{\CAPTURA}[1]{\fbox{\parbox[c][2.2cm][c]{0.92\linewidth}{\centering\footnotesize\textcolor{red}{Captura: #1}}}}
+
+\lstset{basicstyle=\ttfamily\scriptsize,columns=fullflexible,frame=single,
+        breaklines=true,showstringspaces=false,aboveskip=4pt,belowskip=4pt,
+        captionpos=t,abovecaptionskip=2pt,belowcaptionskip=8pt}
+
+\begin{document}
+
+\title{Projeto 2 -- Projeto de Endereçamento IPv4 com VLSM e Roteamento Dinâmico OSPFv2 em uma Rede Corporativa Multissítio}
+
+\author{\IEEEauthorblockN{Flávio dos Santos Barros de Matos -- Matrícula 252033452}
+\IEEEauthorblockA{Departamento de Ciência da Computação -- Universidade de Brasília\\
+CIC0124 -- Redes de Computadores -- Profa. Priscila Solís\\
+Vídeo de apresentação: \url{https://youtu.be/nxWcrv_zhtk}\\
+Repositório: \url{https://github.com/flavio-dematos/projeto2-redes-vlsm-ospf}}}
+
+\maketitle
+
+\begin{abstract}
+Este relatório apresenta o projeto, a implementação e a avaliação, no Cisco Packet Tracer, de uma rede corporativa com uma sede e duas unidades remotas. O bloco 10.20.0.0/22 foi dividido com VLSM em seis LANs e três enlaces ponto a ponto, reservando espaço contíguo que permite dobrar cada sub-rede sem renumeração. Os três roteadores, em topologia triangular, executam OSPFv2 em área única. Testes de conectividade, falha e recuperação de enlace comprovam a convergência automática para o caminho alternativo.
+\end{abstract}
+
+\renewcommand{\IEEEkeywordsname}{Palavras-chave}
+\begin{IEEEkeywords}
+VLSM, CIDR, OSPF, roteamento dinâmico.
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------
+\section{Introdução}
+A camada de rede é responsável por levar datagramas da origem ao destino através de múltiplos roteadores. Ela é dividida em plano de dados, que realiza o encaminhamento local de cada pacote, e plano de controle, que calcula as rotas fim a fim~\cite{kurose}. Projetar uma rede corporativa exige atuar nos dois planos. É preciso um plano de endereçamento IPv4 eficiente e hierárquico~\cite{rfc4632,rfc1918} e um protocolo de roteamento capaz de reagir automaticamente a falhas, como o OSPFv2~\cite{rfc2328}.
+
+Este trabalho trata de uma organização com sede administrativa (três departamentos) e duas unidades remotas (dois e um departamentos). Ela precisa de separação lógica entre departamentos, uso eficiente do bloco privado 10.20.0.0/22, espaço para crescimento e redundância de caminhos entre sítios. Toda a implementação foi feita no Cisco Packet Tracer~\cite{pt}.
+
+O relatório está organizado da seguinte forma. A Seção~II apresenta a fundamentação teórica (sub-redes, CIDR, VLSM, encaminhamento e OSPF). A Seção~III descreve o cenário experimental, o plano de endereçamento com os cálculos, a topologia e as configurações, e analisa os testes T1--T8. A Seção~IV conclui o trabalho.
+
+% ---------------------------------------------------------------------
+\section{Fundamentação Teórica}
+
+\subsection{Sub-redes, CIDR e VLSM}
+Um endereço IPv4 de 32 bits divide-se em prefixo de rede e identificador de host. O CIDR~\cite{rfc4632} eliminou as classes e passou a representar o prefixo com a notação $a.b.c.d/n$, em que $n$ é o número de bits de rede. Uma sub-rede /$n$ possui $2^{32-n}$ endereços. O primeiro (todos os bits de host em 0) identifica a rede e o último (todos em 1) é o \emph{broadcast}, de modo que restam $2^{32-n}-2$ endereços utilizáveis. Para atender $H$ hosts, escolhe-se o menor $h$ (bits de host) tal que $2^h - 2 \geq H$, e então $n = 32 - h$.
+
+Com máscara única, todas as sub-redes têm o tamanho exigido pela maior delas. O VLSM (\emph{Variable Length Subnet Mask})~\cite{rfc1878} permite máscaras diferentes em cada sub-rede, dimensionadas pela demanda individual. A alocação em ordem decrescente de tamanho garante que cada bloco fique alinhado a um múltiplo do seu próprio tamanho e evita sobreposição. Enlaces ponto a ponto precisam de apenas dois endereços e usam /30. A RFC~1918~\cite{rfc1918} reserva o espaço 10.0.0.0/8 para uso privado, ao qual pertence o bloco fornecido.
+
+\subsection{Encaminhamento e roteamento}
+\emph{Encaminhamento} (\emph{forwarding}) é a ação local, na escala de nanossegundos, de mover um pacote da interface de entrada para a de saída consultando a tabela de encaminhamento. \emph{Roteamento} (\emph{routing}) é o processo de rede, na escala de segundos, que determina os caminhos fim a fim e preenche essa tabela~\cite{kurose}. Na escolha da interface de saída, o roteador aplica a regra do \emph{prefixo mais longo} (\emph{longest prefix match}). Entre todas as entradas cujo prefixo corresponde ao destino, vence a mais específica (maior $n$). Se houver a mesma rota aprendida por fontes diferentes, desempata a distância administrativa (conectada~0, estática~1, OSPF~110) e, dentro do OSPF, a menor métrica.
+
+\subsection{OSPFv2 e o algoritmo de Dijkstra}
+O OSPF~\cite{rfc2328} é um protocolo de estado de enlace. Cada roteador descobre vizinhos por pacotes \emph{Hello} (intervalo de 10~s e \emph{dead interval} de 40~s em Ethernet) e forma adjacências, que passam pelos estados Init, 2-Way, ExStart, Exchange, Loading e Full. Em seguida, inunda LSAs (\emph{Link State Advertisements}) descrevendo seus enlaces e custos. Assim, todos os roteadores da área constroem a mesma base de dados de estado de enlace (LSDB), ou seja, um grafo completo da topologia. Cada um executa então o algoritmo de Dijkstra (SPF) tomando-se como raiz. O resultado é a árvore de caminhos de menor custo até cada prefixo, cujos próximos saltos são instalados na tabela de roteamento~\cite{kurose}.
+
+O custo de uma interface é $\text{custo} = \lfloor BW_{ref}/BW \rfloor$, com $BW_{ref} = 100$~Mb/s por padrão (mínimo~1), e o custo de um caminho é a soma dos custos das interfaces de saída. Caminhos de custo igual são instalados simultaneamente (ECMP). Quando um enlace falha, os roteadores adjacentes geram novos LSAs, a LSDB é atualizada em todos os nós, o SPF é recalculado e as rotas afetadas são substituídas pelo próximo melhor caminho.
+
+% ---------------------------------------------------------------------
+\section{Ambiente Experimental e Análise de Resultados}
+
+\subsection{Descrição do cenário}
+\textbf{Software e hardware:} Cisco Packet Tracer versão 9.0.1, executado em Windows~11 Pro. Foram usados três roteadores Cisco 2911 (três interfaces GigabitEthernet cada), três \emph{switches} Cisco 2960-24TT e doze hosts de teste (dois por departamento, sendo um deles um servidor na rede de Servidores).
+
+\textbf{Requisitos de endereçamento:} cada LAN precisa acomodar seus hosts, um endereço de \emph{gateway} (primeiro utilizável, na interface do roteador) e um endereço de infraestrutura (último utilizável, reservado para gerência de \emph{switch}, impressora ou AP). Portanto, a demanda é $H+2$. A Tabela~\ref{tab:calc} mostra o dimensionamento, feito em ordem decrescente.
+
+\begin{table}[!t]
+\centering
+\caption{Dimensionamento VLSM (demanda = hosts + gateway + infraestrutura)}
+\label{tab:calc}
+\footnotesize
+\begin{tabular}{@{}lrrcrr@{}}
+\toprule
+Sub-rede & Hosts & Demanda & $h$ & Prefixo & Úteis \\
+\midrule
+Administração   & 100 & 102 & 7 & /25 & 126 \\
+Laboratórios    &  60 &  62 & 6 & /26 &  62 \\
+Desenvolvimento &  50 &  52 & 6 & /26 &  62 \\
+Operações       &  40 &  42 & 6 & /26 &  62 \\
+Suporte técnico &  25 &  27 & 5 & /27 &  30 \\
+Servidores      &  20 &  22 & 5 & /27 &  30 \\
+Enlaces (3$\times$) & -- & 2 & 2 & /30 & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Exemplo de cálculo para a Administração: $2^6-2=62<102\leq 2^7-2=126$, logo $h=7$ e $n=25$, com máscara 255.255.255.128. A rede 10.20.0.0/25 vai de 10.20.0.0 (rede) a $10.20.0.0+2^7-1=10.20.0.127$ (\emph{broadcast}). O \emph{gateway} é 10.20.0.1 e os hosts usam 10.20.0.2--.125. O endereço .126 é reservado à gerência do SW-SEDE. Para os Laboratórios, $2^6-2=62=$ demanda, o que resulta em /26 sem folga interna. A expansão dessa rede se dá pelo bloco vizinho reservado, como descrito adiante.
+
+\textbf{Estratégia de alocação hierárquica com expansão:} em vez de empacotar as sub-redes de forma contígua, o /22 foi dividido por sítio para permitir sumarização futura. A Sede recebeu 10.20.0.0/23, a Unidade~1 recebeu 10.20.2.0/24 e a Unidade~2 recebeu 10.20.3.0/25. A infraestrutura de enlaces ficou em 10.20.3.128/27. Dentro de cada sítio, cada sub-rede foi posicionada de modo que o bloco \emph{par} de mesmo tamanho imediatamente seguinte (seu ``vizinho'' de agregação) fique livre. Assim, qualquer departamento pode ter sua capacidade dobrada apenas encurtando a máscara em 1 bit, sem renumerar hosts nem afetar outras sub-redes. A Tabela~\ref{tab:end} apresenta o plano completo e a Tabela~\ref{tab:res} apresenta as reservas.
+
+\begin{table*}[!t]
+\centering
+\caption{Tabela de endereçamento (bloco 10.20.0.0/22)}
+\label{tab:end}
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllllllll@{}}
+\toprule
+Sub-rede & VLAN & CIDR & Máscara & Primeiro IP & Último IP & Broadcast & Gateway & Infra. (reservado) \\
+\midrule
+Administração (Sede)  & 10 & 10.20.0.0/25   & 255.255.255.128 & 10.20.0.1   & 10.20.0.126 & 10.20.0.127 & 10.20.0.1   & 10.20.0.126 (SW-SEDE) \\
+Laboratórios (Sede)   & 20 & 10.20.1.0/26   & 255.255.255.192 & 10.20.1.1   & 10.20.1.62  & 10.20.1.63  & 10.20.1.1   & 10.20.1.62 \\
+Servidores (Sede)     & 30 & 10.20.1.128/27 & 255.255.255.224 & 10.20.1.129 & 10.20.1.158 & 10.20.1.159 & 10.20.1.129 & 10.20.1.158 \\
+Desenvolvimento (U1)  & 40 & 10.20.2.0/26   & 255.255.255.192 & 10.20.2.1   & 10.20.2.62  & 10.20.2.63  & 10.20.2.1   & 10.20.2.62 (SW-U1) \\
+Suporte técnico (U1)  & 50 & 10.20.2.128/27 & 255.255.255.224 & 10.20.2.129 & 10.20.2.158 & 10.20.2.159 & 10.20.2.129 & 10.20.2.158 \\
+Operações (U2)        & 1  & 10.20.3.0/26   & 255.255.255.192 & 10.20.3.1   & 10.20.3.62  & 10.20.3.63  & 10.20.3.1   & 10.20.3.62 (SW-U2) \\
+Enlace R1--R2         & -- & 10.20.3.128/30 & 255.255.255.252 & 10.20.3.129 (R1) & 10.20.3.130 (R2) & 10.20.3.131 & -- & -- \\
+Enlace R1--R3         & -- & 10.20.3.132/30 & 255.255.255.252 & 10.20.3.133 (R1) & 10.20.3.134 (R3) & 10.20.3.135 & -- & -- \\
+Enlace R2--R3         & -- & 10.20.3.136/30 & 255.255.255.252 & 10.20.3.137 (R2) & 10.20.3.138 (R3) & 10.20.3.139 & -- & -- \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\begin{table}[!t]
+\centering
+\caption{Blocos reservados para expansão}
+\label{tab:res}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Bloco & Finalidade \\
+\midrule
+10.20.0.128/25 & Administração $\rightarrow$ 10.20.0.0/24 \\
+10.20.1.64/26  & Laboratórios $\rightarrow$ 10.20.1.0/25 \\
+10.20.1.160/27 & Servidores $\rightarrow$ 10.20.1.128/26 \\
+10.20.1.192/26 & Novos departamentos da Sede \\
+10.20.2.64/26  & Desenvolvimento $\rightarrow$ 10.20.2.0/25 \\
+10.20.2.160/27 & Suporte $\rightarrow$ 10.20.2.128/26 \\
+10.20.2.192/26 & Novos departamentos da Unidade 1 \\
+10.20.3.64/26  & Operações $\rightarrow$ 10.20.3.0/25 \\
+10.20.3.140/30, 10.20.3.144/28 & Novos enlaces ponto a ponto (5) \\
+10.20.3.160/27, 10.20.3.192/26 & Gerência, \emph{loopbacks}, nova unidade \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Ausência de sobreposição:} todo bloco /$n$ inicia em um múltiplo de $2^{32-n}$ (por exemplo, 10.20.1.128/27 inicia em $1\cdot256+128=384$, múltiplo de 32). Ordenados pelo endereço inicial, cada bloco começa exatamente no endereço seguinte ao \emph{broadcast} do anterior. A soma dos 9 blocos alocados (396) com os 12 reservados (628) é exatamente $1024=2^{10}$, o tamanho do /22. Logo, os intervalos são disjuntos e cobrem o bloco sem lacunas. Essa verificação também foi automatizada com o script do Apêndice~A.
+
+\textbf{Aproveitamento:} os 9 blocos alocados ocupam 396 endereços (38,7\% do /22) para uma demanda real de 295 hosts, 6 \emph{gateways} e 6 IPs de enlace (307 endereços, ou 77,5\% de eficiência nos blocos alocados). Com máscara única, todas as 9 sub-redes precisariam de /25, o que somaria $9\times128=1152$ endereços. Esse valor excede o /22 e torna o projeto inviável sem VLSM. Os 628 endereços restantes (61,3\%) estão reservados de forma estruturada.
+
+\textbf{Topologia (Fig.~\ref{fig:topo}):} R1 (Sede), R2 (Unidade~1) e R3 (Unidade~2) estão interligados em triângulo (R1--R2, R1--R3, R2--R3). Como o Cisco 2911 possui apenas três interfaces Gigabit e R1 precisa de cinco segmentos (três LANs e dois enlaces), adotou-se \emph{router-on-a-stick}. Na Sede e na Unidade~1, cada departamento é uma VLAN no \emph{switch} do sítio. O \emph{uplink} do \emph{switch} é um tronco 802.1Q até a interface G0/0 do roteador, que possui uma subinterface por VLAN. Essa escolha é escalável: um novo departamento exige apenas uma nova VLAN e uma nova subinterface, sem hardware adicional. A separação lógica entre departamentos é preservada, pois o tráfego entre VLANs obrigatoriamente passa pelo roteador. A tolerância a falhas vem do triângulo, já que todo par de roteadores tem um caminho direto e um alternativo de dois saltos. Uma única falha de enlace nunca isola nenhum sítio.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  rt/.style={draw,circle,fill=blue!10,minimum size=10mm,font=\small\bfseries},
+  sw/.style={draw,rectangle,fill=green!10,minimum width=16mm,minimum height=6mm},
+  lan/.style={draw,rounded corners,fill=gray!8,align=center,inner sep=2pt}]
+\node[rt] (R1) at (0,0) {R1};
+\node[rt] (R2) at (7,0) {R2};
+\node[rt] (R3) at (3.5,-3.3) {R3};
+\draw[thick] (R1) -- node[above]{10.20.3.128/30} (R2);
+\node[above right=-1mm and 0mm of R1.east] {G0/1 .129};
+\node[above left=-1mm and 0mm of R2.west] {G0/1 .130};
+\draw[thick] (R1) -- node[left,pos=.5]{10.20.3.132/30\ \ } (R3);
+\node at (0.25,-1.15) {G0/2 .133};
+\node at (2.35,-3.0) {G0/1 .134};
+\draw[thick] (R2) -- node[right,pos=.5]{\ \ 10.20.3.136/30} (R3);
+\node at (6.75,-1.15) {G0/2 .137};
+\node at (4.65,-3.0) {G0/2 .138};
+\node[sw] (S1) at (-3.2,0) {SW-SEDE};
+\draw (R1) -- node[above]{G0/0 trunk} (S1);
+\node[lan,left=4mm of S1] (L1) {VLAN10 Administração\\10.20.0.0/25 -- GW .1 (G0/0.10)\\[2pt]
+  VLAN20 Laboratórios\\10.20.1.0/26 -- GW .1 (G0/0.20)\\[2pt]
+  VLAN30 Servidores\\10.20.1.128/27 -- GW .129 (G0/0.30)};
+\draw (S1) -- (L1);
+\node[sw] (S2) at (10.2,0) {SW-U1};
+\draw (R2) -- node[above]{G0/0 trunk} (S2);
+\node[lan,right=4mm of S2] (L2) {VLAN40 Desenvolvimento\\10.20.2.0/26 -- GW .1 (G0/0.40)\\[2pt]
+  VLAN50 Suporte técnico\\10.20.2.128/27 -- GW .129 (G0/0.50)};
+\draw (S2) -- (L2);
+\node[sw] (S3) at (3.5,-5) {SW-U2};
+\draw (R3) -- node[right]{G0/0 10.20.3.1} (S3);
+\node[lan,right=4mm of S3] (L3) {Operações\\10.20.3.0/26 -- GW .1};
+\draw (S3) -- (L3);
+\node[font=\scriptsize\itshape] at (0,0.9) {Sede (RID 1.1.1.1)};
+\node[font=\scriptsize\itshape] at (7,0.9) {Unidade 1 (RID 2.2.2.2)};
+\node[font=\scriptsize\itshape,left] at (2.8,-3.3) {Unidade 2 (RID 3.3.3.3)};
+\end{tikzpicture}}
+\caption{Topologia triangular com equipamentos, interfaces e endereços (OSPF área 0).}
+\label{fig:topo}
+\end{figure*}
+
+\textbf{Configuração do roteamento:} os três roteadores executam o processo OSPF~1 na área~0, com \emph{router-id} explícito (1.1.1.1, 2.2.2.2 e 3.3.3.3) para facilitar a leitura das adjacências. Cada roteador anuncia, por comandos \texttt{network} com \emph{wildcard} exata, suas LANs e seus /30. As interfaces de LAN são configuradas como \texttt{passive-interface}. Dessa forma, o prefixo é anunciado, mas nenhum \emph{Hello} é enviado aos hosts, o que reduz tráfego de controle e impede adjacências indevidas. Trecho de R1 (as configurações completas estão no Apêndice~B):
+\begin{lstlisting}
+interface GigabitEthernet0/0.10
+ encapsulation dot1Q 10
+ ip address 10.20.0.1 255.255.255.128
+router ospf 1
+ router-id 1.1.1.1
+ network 10.20.0.0 0.0.0.127 area 0
+ network 10.20.1.0 0.0.0.63 area 0
+ network 10.20.1.128 0.0.0.31 area 0
+ network 10.20.3.128 0.0.0.3 area 0
+ network 10.20.3.132 0.0.0.3 area 0
+ passive-interface GigabitEthernet0/0.10
+\end{lstlisting}
+
+Todas as interfaces são Gigabit. Com $BW_{ref}=100$~Mb/s, cada uma tem custo~1, e o custo de um caminho equivale ao número de interfaces de saída percorridas. Por exemplo, de R1 até a LAN de Desenvolvimento o custo é 2 via R2 (G0/1 + G0/0.40) e 3 via R3. O OSPF escolhe o caminho direto, e o caminho via R3 permanece na LSDB como alternativa.
+
+\subsection{Análise de resultados}
+
+\textbf{T1 -- Configuração IP dos hosts.} Os doze hosts receberam IP, máscara e \emph{gateway} estáticos conforme a Tabela~\ref{tab:end} (\texttt{ipconfig}). Nos roteadores, \texttt{show ip interface brief} confirmou todas as interfaces e subinterfaces em \emph{up/up} com os endereços planejados. Um problema foi encontrado nesta etapa: o PC-OPS1 não respondia a \texttt{ping}, embora sua interface estivesse ativa e o IP correto. O \texttt{show interfaces status} do SW-U2 mostrou que apenas a porta Fa0/1 (PC-OPS2) estava conectada, ou seja, o cabo do PC-OPS1 não terminava em uma porta válida do \emph{switch}. O cabo foi removido e refeito na Fa0/2 e, após a convergência do STP (cerca de 30~s), o host passou a responder.
+
+\begin{figure}[!t]\centering
+\includegraphics[width=\linewidth]{capturas/00_topologia.jpg}
+\caption{Topologia implementada no Packet Tracer.}\label{fig:pt}
+\end{figure}
+
+\textbf{T2 -- Mesma sub-rede.} O \texttt{ping} de PC-ADM1 (10.20.0.2) para PC-ADM2 (10.20.0.3) obteve 4/4 respostas, com TTL~128 (nenhum roteador no caminho). Esse tráfego é comutado apenas na camada 2 pelo SW-SEDE, dentro da VLAN~10, sem passar pelo roteador. Isso ocorre porque o host verifica que o destino pertence ao seu próprio prefixo (/25) e resolve o MAC diretamente via ARP.
+
+\textbf{T3 -- Entre sub-redes.} O \texttt{ping} de PC-ADM1 para PC-LAB1 (10.20.1.2), na mesma Sede, foi bem-sucedido. O \texttt{tracert} mostrou um único salto intermediário (10.20.0.1), o que confirma o roteamento entre VLANs pelas subinterfaces de R1. A partir do PC-ADM1, os pings para as demais sub-redes (Laboratórios, Servidores, Suporte e Operações) também foram bem-sucedidos. Nos pings entre sub-redes, a primeira requisição expirou (25\% de perda) e as três seguintes responderam. Isso é esperado: o primeiro pacote aguarda a resolução ARP no host e em cada roteador do caminho e é descartado. O TTL recebido (127 dentro da Sede e 126 para as unidades) indica um ou dois roteadores no caminho.
+
+\textbf{T4 -- Rotas OSPF aprendidas.} O comando \texttt{show ip ospf neighbor} exibiu, em cada roteador, dois vizinhos em estado FULL. Em cada segmento Ethernet foram eleitos um DR e um BDR (tipo de rede \emph{broadcast}, padrão em Ethernet). A tabela de R1 (\texttt{show ip route}) apresentou as seguintes rotas OSPF:
+\begin{lstlisting}
+O 10.20.2.0/26   [110/2] via 10.20.3.130, Gi0/1
+O 10.20.2.128/27 [110/2] via 10.20.3.130, Gi0/1
+O 10.20.3.0/26   [110/2] via 10.20.3.134, Gi0/2
+O 10.20.3.136/30 [110/2] via 10.20.3.130, Gi0/1
+                 [110/2] via 10.20.3.134, Gi0/2
+\end{lstlisting}
+O valor [110/2] indica distância administrativa 110 (OSPF) e métrica 2. O enlace R2--R3 aparece com dois próximos saltos de custo igual (ECMP), pois é alcançável com custo 2 tanto via R2 quanto via R3. As redes da própria Sede aparecem como ``C'' (conectadas) e não são substituídas por rotas OSPF, por causa da menor distância administrativa.
+
+\begin{figure}[!t]\centering
+\includegraphics[width=\linewidth]{capturas/T4_rotas_crop.png}
+\caption{T4: tabela de roteamento de R1 (Packet Tracer), com rotas OSPF de custo~2 e ECMP para 10.20.3.136/30.}
+\label{fig:rotas}
+\end{figure}
+
+\begin{figure}[!t]\centering
+\includegraphics[width=\linewidth]{capturas/T7_rotas_crop.png}
+\caption{T6/T7: após a falha do enlace R1--R2, resta apenas o vizinho 3.3.3.3, e as LANs da Unidade~1 passam a ser alcançadas via R3 com custo~3.}
+\label{fig:falha}
+\end{figure}
+
+\textbf{T5 -- Caminho entre unidades.} O \texttt{tracert} de PC-ADM1 para PC-DEV1 (10.20.2.2) percorreu 10.20.0.1 $\rightarrow$ 10.20.3.130 $\rightarrow$ 10.20.2.2, isto é, R1 $\rightarrow$ R2 pelo enlace direto, que tem o menor custo (2). O \texttt{tracert} de PC-DEV1 para PC-OPS1 seguiu R2 $\rightarrow$ R3 (10.20.2.1 $\rightarrow$ 10.20.3.138 $\rightarrow$ 10.20.3.2).
+
+
+\textbf{T6 -- Falha de enlace.} A falha do enlace R1--R2 foi simulada com \texttt{shutdown} em R1 G0/1. O console registrou \texttt{\%OSPF-5-ADJCHG: Process 1, Nbr 2.2.2.2 on GigabitEthernet0/1 from FULL to DOWN}. Como a queda é detectada na camada física, a adjacência é desfeita imediatamente, sem esperar os 40~s do \emph{dead interval}. Esse tempo só seria relevante se a falha ocorresse depois de um equipamento intermediário que mantivesse o enlace físico ativo. Em seguida, \texttt{show ip ospf neighbor} passou a listar apenas o vizinho 3.3.3.3.
+
+\textbf{T7 -- Reconvergência.} R1 e R2 geraram novos LSAs (tipo~1) sem o enlace comum. Após a inundação, os três roteadores recalcularam o SPF. A nova tabela de R1 passou a apontar as LANs da Unidade~1 via R3 com custo~3: \texttt{O 10.20.2.0 [110/3] via 10.20.3.134, Gi0/2}, e o mesmo ocorreu para 10.20.2.128/27. A rota 10.20.3.128/30 deixou de existir em R1 como conectada e o ECMP para 10.20.3.136/30 desapareceu. O novo \texttt{tracert} mostrou 10.20.0.1 $\rightarrow$ 10.20.3.134 $\rightarrow$ 10.20.3.137 $\rightarrow$ 10.20.2.2, ou seja, o caminho alternativo R1 $\rightarrow$ R3 $\rightarrow$ R2, com um salto a mais. Quando a tabela foi consultada, as novas rotas tinham apenas 8~s de idade, o que indica reconvergência em poucos segundos de tempo simulado.
+
+\textbf{T8 -- Recuperação do enlace.} Após \texttt{no shutdown} em R1 G0/1, a adjacência percorreu os estados INIT, 2-WAY, EXSTART, EXCHANGE, LOADING e FULL (log \texttt{from LOADING to FULL}), com sincronização das LSDBs. Logo após a adjacência atingir FULL, a tabela ainda mostrava as rotas via R3 com custo~3. Alguns segundos depois, o SPF foi recalculado e reinstalou a rota de custo~2 via 10.20.3.130, além do ECMP para 10.20.3.136/30. Esse atraso entre FULL e a atualização da tabela corresponde aos temporizadores de \emph{throttling} do SPF, que evitam recálculos sucessivos durante instabilidades. O \texttt{tracert} voltou a mostrar o caminho direto (10.20.0.1 $\rightarrow$ 10.20.3.130 $\rightarrow$ 10.20.2.2). O OSPF tem comportamento \emph{preemptivo}: o caminho de menor custo é retomado automaticamente assim que reaparece na LSDB, sem intervenção manual.
+
+\textbf{Influência do custo (experimento complementar).} Configurou-se \texttt{ip ospf cost 10} em R1 G0/2 e R3 G0/1. Com isso, o caminho direto R1--R3 passou a custar 11 até a LAN de Operações, enquanto o caminho R1--R2--R3 custa 3. O \texttt{tracert} de PC-ADM1 para PC-OPS1 passou a atravessar R2 (10.20.0.1 $\rightarrow$ 10.20.3.130 $\rightarrow$ 10.20.3.138 $\rightarrow$ 10.20.3.2). Depois do experimento, os custos foram revertidos com \texttt{no ip ospf cost}. O resultado evidencia que o OSPF escolhe pelo menor custo acumulado, e não pelo menor número de saltos. Vale notar uma limitação: com $BW_{ref}=100$~Mb/s, enlaces FastEthernet e Gigabit têm o mesmo custo~1. Em redes reais, recomenda-se \texttt{auto-cost reference-bandwidth} maior, igual em todos os roteadores.
+
+\textbf{Expansão (duplicação de hosts).} Suponha que Administração (100$\rightarrow$200) e Laboratórios (60$\rightarrow$120) dupliquem. A Administração passaria a exigir 202 endereços e, portanto, um /24 (254 úteis); os Laboratórios, 122 endereços e um /25 (126 úteis). Graças às reservas, as novas redes seriam 10.20.0.0/24 e 10.20.1.0/25, que contêm as atuais. Bastaria: (i) alterar a máscara nas subinterfaces G0/0.10 e G0/0.20 de R1; (ii) ajustar as \emph{wildcards} dos comandos \texttt{network} (0.0.0.255 e 0.0.0.127); (iii) atualizar a máscara dos hosts, idealmente via DHCP. Nenhum endereço existente muda e nenhum outro sítio é afetado. O mesmo vale para qualquer outro par de departamentos. Como limitação, um crescimento acima do dobro, ou a criação de muitos novos departamentos, esgotaria as reservas do sítio. Nesse caso seria necessário renumerar ou obter um bloco maior. Além disso, os cerca de 120 hosts por VLAN em um único \emph{switch} são uma simplificação: em produção, seriam usados \emph{switches} de acesso empilhados ou uma camada de distribuição.
+
+\textbf{Vídeo de apresentação:} \url{https://youtu.be/nxWcrv_zhtk} (até 5~min).
+
+% ---------------------------------------------------------------------
+\section{Conclusões}
+O plano VLSM atendeu todos os departamentos usando 38,7\% do bloco 10.20.0.0/22, com 77,5\% de eficiência nos blocos alocados. Uma máscara única exigiria 1152 endereços e não caberia no bloco. A alocação hierárquica por sítio, com o bloco vizinho de cada sub-rede reservado, permite dobrar qualquer departamento sem renumeração e mantém a possibilidade de sumarização por unidade. O \emph{router-on-a-stick} contornou a limitação de interfaces físicas sem comprometer a separação lógica entre departamentos. O OSPFv2 em área única formou adjacências FULL entre os três roteadores, instalou as rotas de menor custo calculadas pelo Dijkstra e, diante da falha do enlace R1--R2, convergiu automaticamente para o caminho via R3. O caminho ótimo foi retomado quando o enlace se restabeleceu. Os testes confirmaram que a topologia triangular oferece redundância efetiva para falhas simples.
+
+% ---------------------------------------------------------------------
+\begin{thebibliography}{9}
+\bibitem{kurose} J. F. Kurose e K. W. Ross, \emph{Redes de Computadores e a Internet: uma abordagem top-down}, 8.~ed. São Paulo: Pearson, 2021, caps.~4 e~5.
+\bibitem{tanenbaum} A. S. Tanenbaum, N. Feamster e D. Wetherall, \emph{Redes de Computadores}, 6.~ed. Porto Alegre: Bookman, 2021.
+\bibitem{rfc2328} J. Moy, ``OSPF Version 2,'' IETF RFC 2328, abr. 1998.
+\bibitem{rfc4632} V. Fuller e T. Li, ``Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan,'' IETF RFC 4632, ago. 2006.
+\bibitem{rfc1918} Y. Rekhter \emph{et al.}, ``Address Allocation for Private Internets,'' IETF RFC 1918, fev. 1996.
+\bibitem{rfc1878} T. Pummill e B. Manning, ``Variable Length Subnet Table For IPv4,'' IETF RFC 1878, dez. 1995.
+\bibitem{pt} Cisco Networking Academy, ``Cisco Packet Tracer.'' [Online]. Disponível em: \url{https://www.netacad.com/cisco-packet-tracer}
+\end{thebibliography}
+
+% ---------------------------------------------------------------------
+\appendices
+\section{Verificação automática do plano (Python)}
+O script \texttt{verificar\_enderecamento.py} usa o módulo \texttt{ipaddress} para verificar se cada sub-rede pertence ao /22 e comporta sua demanda. Ele também testa se nenhum par de blocos (alocados e reservados) se sobrepõe e se a soma cobre exatamente 1024 endereços. O código encontra-se no arquivo \texttt{verificar\_enderecamento.py}, disponível no repositório do projeto (\url{https://github.com/flavio-dematos/projeto2-redes-vlsm-ospf}), junto com o arquivo do Packet Tracer e as configurações completas.
+
+\section{Configurações completas}
+\noindent\textbf{Listagem 1 -- R2}\par\vspace{3pt}
+\begin{lstlisting}
+hostname R2
+interface GigabitEthernet0/0
+ no shutdown
+interface GigabitEthernet0/0.40
+ encapsulation dot1Q 40
+ ip address 10.20.2.1 255.255.255.192
+interface GigabitEthernet0/0.50
+ encapsulation dot1Q 50
+ ip address 10.20.2.129 255.255.255.224
+interface GigabitEthernet0/1
+ ip address 10.20.3.130 255.255.255.252
+ no shutdown
+interface GigabitEthernet0/2
+ ip address 10.20.3.137 255.255.255.252
+ no shutdown
+router ospf 1
+ router-id 2.2.2.2
+ network 10.20.2.0 0.0.0.63 area 0
+ network 10.20.2.128 0.0.0.31 area 0
+ network 10.20.3.128 0.0.0.3 area 0
+ network 10.20.3.136 0.0.0.3 area 0
+ passive-interface GigabitEthernet0/0.40
+ passive-interface GigabitEthernet0/0.50
+\end{lstlisting}
+\noindent\textbf{Listagem 2 -- R3}\par\vspace{3pt}
+\begin{lstlisting}
+hostname R3
+interface GigabitEthernet0/0
+ ip address 10.20.3.1 255.255.255.192
+ no shutdown
+interface GigabitEthernet0/1
+ ip address 10.20.3.134 255.255.255.252
+ no shutdown
+interface GigabitEthernet0/2
+ ip address 10.20.3.138 255.255.255.252
+ no shutdown
+router ospf 1
+ router-id 3.3.3.3
+ network 10.20.3.0 0.0.0.63 area 0
+ network 10.20.3.132 0.0.0.3 area 0
+ network 10.20.3.136 0.0.0.3 area 0
+ passive-interface GigabitEthernet0/0
+\end{lstlisting}
+\noindent\textbf{Listagem 3 -- SW-SEDE (SW-U1 análogo, com VLANs 40/50)}\par\vspace{3pt}
+\begin{lstlisting}
+vlan 10
+ name ADMINISTRACAO
+vlan 20
+ name LABORATORIOS
+vlan 30
+ name SERVIDORES
+interface range Fa0/1 - 8
+ switchport mode access
+ switchport access vlan 10
+interface range Fa0/9 - 16
+ switchport mode access
+ switchport access vlan 20
+interface range Fa0/17 - 24
+ switchport mode access
+ switchport access vlan 30
+interface Gi0/1
+ switchport mode trunk
+interface Vlan10
+ ip address 10.20.0.126 255.255.255.128
+ip default-gateway 10.20.0.1
+\end{lstlisting}
+
+\end{document}
